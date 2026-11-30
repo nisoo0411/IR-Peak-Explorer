@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>IR Peak Explorer</title>
+<style>
+  body { max-width: 640px; margin: 60px auto; padding: 0 20px; font-family: system-ui, sans-serif; }
+  label { display: block; margin-bottom: 8px; }
+  input { width: min(100%, 340px); box-sizing: border-box; padding: 10px; font: inherit; }
+  button { margin-top: 10px; padding: 10px 16px; font: inherit; cursor: pointer; }
+  #result:not(:empty) { padding: 14px; background: #eef4ff; border-radius: 8px; }
+</style>
+</head>
+<body>
+  <h1>IR Peak Explorer</h1>
+  <label for="peaks">Enter IR peaks in cm⁻¹, separated by commas</label>
+  <input id="peaks" placeholder="1715, 2950, 1100">
+  <button id="analyze">Analyze</button>
+  <button id="example" type="button">Try an example</button>
+<script>
+  document.getElementById('example').addEventListener('click', () => {
+    document.getElementById('peaks').value = '1715, 2240';
+    document.getElementById('broad-peaks').value = '';
+    document.getElementById('analyze').click();
+  });
+</script>
+<p>
+  <label for="broad-peaks">Broad IR peaks in cm⁻¹ (optional)</label>
+  <input id="broad-peaks" placeholder="e.g., 3400">
+</p>
+<details>
+  <summary>How does this tool identify peaks?</summary>
+  <ul>
+    <li>Carbonyl (C=O): 1670–1780 cm⁻¹</li>
+    <li>Nitrile (C≡N): 2210–2260 cm⁻¹</li>
+      <li>Possible aldehyde: a carbonyl peak plus a C–H peak at 2700–2760 cm⁻¹.</li>
+    <li>Possible aromatic ring: one peak at 1580–1620 cm⁻¹ and another at 1480–1520 cm⁻¹.</li>
+    <li>Possible alkene: C=C at 1640–1680 cm⁻¹ and =C–H at 3020–3100 cm⁻¹.</li>
+    <li>Possible alcohol: broad O–H at 3400–3650 cm⁻¹ and C–O at 1050–1150 cm⁻¹.</li>
+    <li>Possible carboxylic acid: a carbonyl peak plus broad O–H at 2500–3100 cm⁻¹.</li>
+</ul>
+  <p>The tool flags possible functional groups based on peak positions.</p>
+  <a href="https://openstax.org/books/organic-chemistry/pages/12-7-interpreting-infrared-spectra">View the OpenStax IR reference table</a>
+</details>
+<p id="result" aria-live="polite"></p>
+
+  <script>
+    const input = document.getElementById('peaks');
+    const result = document.getElementById('result');
+
+    document.getElementById('analyze').addEventListener('click', () => {
+      const entries = input.value.split(',').map(entry => entry.trim());
+
+      if (entries.some(entry => entry === '' || !Number.isFinite(Number(entry)))) {
+        result.textContent = 'Enter valid peak positions separated by commas.';
+        return;
+      }
+
+      const broadInput = document.getElementById('broad-peaks').value.trim();
+      const broadEntries = broadInput
+        ? broadInput.split(',').map(entry => entry.trim())
+        : [];
+
+      if (broadEntries.some(entry => entry === '' || !Number.isFinite(Number(entry)))) {
+        result.textContent = 'Enter valid broad peak positions separated by commas.';
+        return;
+      }
+
+      const broadPeaks = broadEntries.map(Number);
+      const peaks = entries.map(Number);
+      const nitrilePeaks = peaks.filter(peak => peak >= 2210 && peak <= 2260);
+      const carbonylPeaks = peaks.filter(peak => peak >= 1670 && peak <= 1780);
+
+      if (carbonylPeaks.length > 0) {
+        result.textContent = `Possible carbonyl (C=O) at ${carbonylPeaks.join(', ')} cm⁻¹.`;
+      } else {
+        result.textContent = 'No peak matched the carbonyl range.';
+      }    
+      const aldehydePeaks = peaks.filter(peak => peak >= 2700 && peak <= 2760);
+
+      if (carbonylPeaks.length > 0 && aldehydePeaks.length > 0) {
+        result.textContent += ` Possible aldehyde. Supporting C–H peak: ${aldehydePeaks.join(', ')} cm⁻¹.`;
+      }
+      if (nitrilePeaks.length > 0) {
+        const message = `Possible nitrile (C≡N) at ${nitrilePeaks.join(', ')} cm⁻¹.`;
+
+        if (carbonylPeaks.length > 0) {
+          result.textContent += ' ' + message;
+        } else {
+          result.textContent = message;
+        }
+      }
+
+      const ring1600 = peaks.filter(peak => peak >= 1580 && peak <= 1620);
+      const ring1500 = peaks.filter(peak => peak >= 1480 && peak <= 1520);
+
+      if (ring1600.length > 0 && ring1500.length > 0) {
+        const evidence = [...ring1600, ...ring1500].join(', ');
+        const message = `Possible aromatic ring. Supporting peaks: ${evidence} cm⁻¹.`;
+
+        if (carbonylPeaks.length > 0 || nitrilePeaks.length > 0) {
+          result.textContent += ' ' + message;
+        } else {
+          result.textContent = message;
+        }
+      }
+
+      const alkeneCC = peaks.filter(peak => peak >= 1640 && peak <= 1680);
+      const alkeneCH = peaks.filter(peak => peak >= 3020 && peak <= 3100);
+
+      if (alkeneCC.length > 0 && alkeneCH.length > 0) {
+        const evidence = [...alkeneCC, ...alkeneCH].join(', ');
+        const message = `Possible alkene. Supporting peaks: ${evidence} cm⁻¹.`;
+        const hasOtherMatch = carbonylPeaks.length > 0 ||
+          nitrilePeaks.length > 0 ||
+          (ring1600.length > 0 && ring1500.length > 0);
+
+        result.textContent = hasOtherMatch
+          ? result.textContent + ' ' + message
+          : message;
+      }
+
+      const alcoholOH = broadPeaks.find(peak => peak >= 3400 && peak <= 3650);
+      const alcoholCO = peaks.find(peak => peak >= 1050 && peak <= 1150);
+      const acidOH = broadPeaks.find(peak => peak >= 2500 && peak <= 3100);
+
+      const messages = [];
+
+      if (result.textContent !== 'No peak matched the carbonyl range.') {
+        messages.push(result.textContent);
+      }
+
+      if (alcoholOH !== undefined && alcoholCO !== undefined) {
+        messages.push(`Possible alcohol. Broad O–H at ${alcoholOH} and C–O at ${alcoholCO} cm⁻¹.`);
+      }
+
+      if (acidOH !== undefined && carbonylPeaks.length > 0) {
+        messages.push(`Possible carboxylic acid. Broad O–H at ${acidOH} cm⁻¹ plus a carbonyl peak.`);
+      }
+
+      result.textContent = messages.join(' ') || 'No supported peak pattern matched.';
+});
+  </script>
+<p>
+  Choose an IR spectrum image. Click two labeled ticks on the same
+  x-axis and enter their values in the matching boxes below the image.
+  Then click the peaks you want to measure and select Analyze at the
+  top of the page.
+</p>
+<h2>Tested on a Chem 81 IR spectrum</h2>
+<p>I calibrated a scanned spectrum at 2000 and 1000 cm⁻¹
+   and compared two clicked peaks with their printed values.</p>
+
+<table>
+  <caption>Peak readings in cm⁻¹</caption>
+  <tr>
+    <th>Printed value</th>
+    <th>Web estimate</th>
+    <th>Absolute error</th>
+  </tr>
+  <tr><td>1678.07</td><td>1684</td><td>5.93</td></tr>
+  <tr><td>1288.45</td><td>1287</td><td>1.45</td></tr>
+</table>
+<label for="spectrum-image">Choose an IR spectrum image</label>
+<input type="file" id="spectrum-image" accept="image/*">
+<img id="spectrum-preview" alt="Selected IR spectrum"
+     style="max-width: 100%;" hidden>
+
+<script>
+  const imageInput = document.getElementById('spectrum-image');
+  const preview = document.getElementById('spectrum-preview');
+  let previewUrl;
+
+  imageInput.addEventListener('change', () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+
+    const file = imageInput.files[0];
+    previewUrl = file ? URL.createObjectURL(file) : '';
+    preview.src = previewUrl;
+    preview.hidden = !file;
+  });
+</script>
+<p id="spectrum-click" aria-live="polite"></p>
+
+<script>
+  const clickResult = document.getElementById('spectrum-click');
+
+  const calibrationPoints = [];
+
+  imageInput.addEventListener('change', () => {
+    calibrationPoints.length = 0;
+    clickResult.textContent = '';
+  });
+
+  preview.addEventListener('click', (event) => {
+    const imageBox = preview.getBoundingClientRect();
+    const x = (event.clientX - imageBox.left) / imageBox.width;
+
+    if (calibrationPoints.length === 2) {
+      const [x1, x2] = calibrationPoints;
+      const wave1 = document.getElementById('wave-1').valueAsNumber;
+      const wave2 = document.getElementById('wave-2').valueAsNumber;
+
+      if (!Number.isFinite(wave1) || !Number.isFinite(wave2) || x1 === x2) {
+        clickResult.textContent = 'Choose two distinct ticks and enter both values.';
+        return;
+      }
+
+      const fraction = (x - x1) / (x2 - x1);
+      const wave = wave1 + fraction * (wave2 - wave1);
+      clickResult.textContent = `Estimated peak: ${Math.round(wave)} cm⁻¹`;
+      const peakInput = document.getElementById('peaks');
+      const existingPeaks = peakInput.value.split(',')
+        .map(peak => peak.trim())
+        .filter(Boolean);
+      peakInput.value = [...existingPeaks, Math.round(wave)].join(', ');
+      return;
+    }
+    calibrationPoints.push(x);
+
+    clickResult.textContent = calibrationPoints.map(
+      (point, index) => `Point ${index + 1}: ${(point * 100).toFixed(1)}%`
+    ).join(' | ');
+  });
+</script>
+<label for="wave-1">Point 1 (cm⁻¹)</label>
+<input type="number" id="wave-1">
+<label for="wave-2">Point 2 (cm⁻¹)</label>
+<input type="number" id="wave-2">
+</body>
+</html>
